@@ -7,8 +7,12 @@ from sklearn.metrics import f1_score, precision_score, recall_score
 from data import LABELS, ROOT, load_labels, read_jsonl
 
 MODELS = {
-    "TF-IDF + 로지스틱 회귀": "tfidf.jsonl",
-    "RoBERTa-large 파인튜닝": "roberta_large.jsonl",
+    "로지스틱 회귀": "tfidf.jsonl",
+    "SVM": "svm.jsonl",
+    "XGBoost": "xgboost.jsonl",
+    "랜덤 포레스트": "random_forest.jsonl",
+    "RoBERTa-base": "roberta_base.jsonl",
+    "RoBERTa-large": "roberta_large.jsonl",
     "Qwen2.5-7B LoRA": "qwen_lora.jsonl",
 }
 

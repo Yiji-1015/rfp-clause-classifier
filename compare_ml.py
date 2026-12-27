@@ -1,6 +1,6 @@
 """전통적인 ML 모델과 전처리를 같은 조건으로 비교한다. GPU는 필요 없다.
 
-    python compare_ml.py models       모델 비교 (XGBoost 때문에 몇 분 걸린다)
+    python compare_ml.py models       SVM, 랜덤 포레스트, XGBoost 학습 (몇 분 걸린다)
     python compare_ml.py preprocess   전처리 비교
     python compare_ml.py words        로지스틱 회귀가 크게 본 단어
 """
@@ -15,14 +15,14 @@ from sklearn.utils.class_weight import compute_sample_weight
 from xgboost import XGBClassifier
 
 import preprocess
-from data import LABELS, load_labels, split_by_document
+from data import LABELS, ROOT, load_labels, split_by_document, write_jsonl
 from train_tfidf import build_model
 
 MODELS = {
-    "로지스틱 회귀": None,  # train_tfidf.py의 기본 모델
-    "SVM": LinearSVC(class_weight="balanced", random_state=42),
-    "랜덤 포레스트": RandomForestClassifier(300, class_weight="balanced", random_state=42, n_jobs=-1),
-    "XGBoost": XGBClassifier(
+    # 로지스틱 회귀는 train_tfidf.py에서 학습한다.
+    "svm": LinearSVC(class_weight="balanced", random_state=42),
+    "random_forest": RandomForestClassifier(300, class_weight="balanced", random_state=42, n_jobs=-1),
+    "xgboost": XGBClassifier(
         n_estimators=200, max_depth=3, learning_rate=0.05, subsample=0.8, colsample_bytree=0.8,
         random_state=42, tree_method="hist",
     ),
@@ -36,9 +36,9 @@ PREPROCESS = {
 }
 
 
-def score(classifier=None, clean=lambda text: text):
-    """13개 문서를 돌아가며 평가하고 3분류, 2분류 macro F1을 돌려준다."""
-    gold, predicted = [], []
+def run(classifier=None, clean=lambda text: text):
+    """13개 문서를 돌아가며 평가하고 (조항, 예측 라벨 번호) 목록을 돌려준다."""
+    results = []
     for _, train, _, test in split_by_document(load_labels()):
         model = build_model()
         fit_options = {}
@@ -49,8 +49,13 @@ def score(classifier=None, clean=lambda text: text):
             # XGBoost에는 class_weight가 없어서 건별 가중치로 같은 효과를 준다.
             fit_options["classifier__sample_weight"] = compute_sample_weight("balanced", labels)
         model.fit([clean(r["text"]) for r in train], labels, **fit_options)
-        predicted += model.predict([clean(r["text"]) for r in test]).tolist()
-        gold += [LABELS.index(r["label"]) for r in test]
+        results += zip(test, model.predict([clean(r["text"]) for r in test]).tolist())
+    return results
+
+
+def score(results):
+    gold = [LABELS.index(row["label"]) for row, _ in results]
+    predicted = [label for _, label in results]
     three = f1_score(gold, predicted, average="macro")
     two = f1_score([g > 0 for g in gold], [p > 0 for p in predicted], average="macro")
     return f"3분류 {three:.3f} / 2분류 {two:.3f}"
@@ -85,10 +90,15 @@ def main():
     what = parser.parse_args().what
     if what == "models":
         for name, classifier in MODELS.items():
-            print(f"{name}: {score(classifier)}", flush=True)
+            results = run(classifier)
+            write_jsonl(
+                ROOT / "results" / f"{name}.jsonl",
+                [{"id": row["id"], "pred": LABELS[label]} for row, label in results],
+            )
+            print(f"{name}: {score(results)}", flush=True)
     elif what == "preprocess":
         for name, clean in PREPROCESS.items():
-            print(f"{name}: {score(clean=clean)}", flush=True)
+            print(f"{name}: {score(run(clean=clean))}", flush=True)
     else:
         top_words()
 
